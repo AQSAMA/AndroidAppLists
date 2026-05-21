@@ -3,6 +3,9 @@ package com.example.myapplication.ui.components
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,7 +27,7 @@ fun AppDetailBottomSheet(
     onDismiss: () -> Unit,
     onAddToList: (Long) -> Unit,
     onRemoveFromList: (Long) -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState()
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     val context = LocalContext.current
     
@@ -35,6 +38,7 @@ fun AppDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp)
         ) {
@@ -46,7 +50,7 @@ fun AppDetailBottomSheet(
                 AppIcon(
                     icon = appInfo.icon,
                     contentDescription = appInfo.title,
-                    modifier = Modifier.size(64.dp)
+                    modifier = Modifier.size(56.dp)
                 )
                 
                 Spacer(modifier = Modifier.width(16.dp))
@@ -61,6 +65,7 @@ fun AppDetailBottomSheet(
                         Spacer(modifier = Modifier.width(8.dp))
                         AppStatusBadge(appInfo = appInfo)
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = appInfo.packageName,
                         style = MaterialTheme.typography.bodySmall,
@@ -69,41 +74,61 @@ fun AppDetailBottomSheet(
                 }
             }
             
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
             
-            // App Details
+            // Quick stats row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatChip(
+                    label = "v${appInfo.version}",
+                    icon = Icons.Default.Info,
+                    modifier = Modifier.weight(1f)
+                )
+                StatChip(
+                    label = formatSize(appInfo.apkSize),
+                    icon = Icons.Default.Storage,
+                    modifier = Modifier.weight(1f)
+                )
+                StatChip(
+                    label = "SDK ${appInfo.targetSdk}",
+                    icon = Icons.Default.PhoneAndroid,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            // App Details Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DetailRow("Version", appInfo.version)
                     DetailRow("Version Code", appInfo.versionCode.toString())
-                    DetailRow("Size", formatSize(appInfo.apkSize))
-                    DetailRow("Min SDK", appInfo.minSdk.toString())
-                    DetailRow("Target SDK", appInfo.targetSdk.toString())
+                    DetailRow("Min SDK", "${appInfo.minSdk}")
                     DetailRow("Installed", formatDate(appInfo.installTime))
-                    DetailRow("Updated", formatDate(appInfo.lastUpdateTime))
+                    DetailRow("Updated", formatRelativeTime(appInfo.lastUpdateTime))
+                    appInfo.installerSource?.let {
+                        DetailRow("Installer", it.removePrefix("com.").substringBefore("."))
+                    }
+                    appInfo.nativeLibraryDir?.let {
+                        DetailRow("Architecture", it)
+                    }
                 }
             }
             
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
             
-            // Actions
-            Text(
-                text = "Actions",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium
-            )
-            
-            Spacer(modifier = Modifier.height(12.dp))
-            
-            // Open in Play Store - LARGER button
-            Button(
+            // Open in Play Store button
+            FilledTonalButton(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW).apply {
                         data = Uri.parse("https://play.google.com/store/apps/details?id=${appInfo.packageName}")
@@ -112,28 +137,30 @@ fun AppDetailBottomSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(48.dp),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Icon(
                     Icons.Default.Shop,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text("Open in Play Store", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("View in Play Store")
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
             
             // Add to Lists
             if (lists.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(20.dp))
+                
                 Text(
-                    text = "Add to List",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium
+                    text = "Lists",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
                 )
                 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 
                 lists.forEach { list ->
                     val isInList = list.id in currentListIds
@@ -167,14 +194,45 @@ fun AppDetailBottomSheet(
 }
 
 @Composable
+private fun StatChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun DetailRow(
     label: String,
     value: String
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
@@ -187,14 +245,5 @@ private fun DetailRow(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-private fun formatSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-        bytes < 1024 * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-        else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 }

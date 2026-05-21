@@ -2,6 +2,8 @@ package com.example.myapplication.ui.screens.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -51,9 +53,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-
-    // Settings state (could be moved to a ViewModel with DataStore)
-    var showConfirmDialogs by remember { mutableStateOf(true) }
+    var showThemeDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -76,21 +76,9 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
         ) {
-            // Behavior Section
-            SettingsSectionHeader(title = "Behavior")
-
-            SettingsToggleItem(
-                title = "Confirm Deletions",
-                description = "Show confirmation dialogs before deleting items",
-                icon = Icons.Default.Warning,
-                checked = showConfirmDialogs,
-                onCheckedChange = { showConfirmDialogs = it }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-            // Theme Section
+            // Appearance Section
             SettingsSectionHeader(title = "Appearance")
 
             SettingsClickableItem(
@@ -100,29 +88,81 @@ fun SettingsScreen(
                     ThemeMode.LIGHT -> "Light"
                     ThemeMode.SYSTEM -> "System default"
                 },
-                icon = Icons.Default.Palette
-            ) {
-                // Toggle through: System -> Light -> Dark -> System
-                val newMode = when (themeMode) {
-                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                    ThemeMode.LIGHT -> ThemeMode.DARK
-                    ThemeMode.DARK -> ThemeMode.SYSTEM
-                }
-                viewModel.setThemeMode(newMode)
-            }
+                icon = when (themeMode) {
+                    ThemeMode.DARK -> Icons.Default.DarkMode
+                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                    ThemeMode.SYSTEM -> Icons.Default.Palette
+                },
+                onClick = { showThemeDialog = true }
+            )
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // About Section
             SettingsSectionHeader(title = "About")
 
             SettingsClickableItem(
                 title = "About App List Manager",
-                description = "Version, licenses, and more",
+                description = "Version, features, and more",
                 icon = Icons.Default.Info,
                 onClick = onNavigateToAbout
             )
         }
+    }
+
+    // Theme selection dialog
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = { Text("Choose Theme") },
+            text = {
+                Column {
+                    ThemeMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setThemeMode(mode)
+                                    showThemeDialog = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = {
+                                    viewModel.setThemeMode(mode)
+                                    showThemeDialog = false
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(
+                                imageVector = when (mode) {
+                                    ThemeMode.SYSTEM -> Icons.Default.Palette
+                                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                                    ThemeMode.DARK -> Icons.Default.DarkMode
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = when (mode) {
+                                    ThemeMode.SYSTEM -> "System default"
+                                    ThemeMode.LIGHT -> "Light"
+                                    ThemeMode.DARK -> "Dark"
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -138,36 +178,6 @@ private fun SettingsSectionHeader(title: String) {
 }
 
 @Composable
-private fun SettingsToggleItem(
-    title: String,
-    description: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = {
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        leadingContent = {
-            Icon(icon, contentDescription = null)
-        },
-        trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
-        },
-        modifier = Modifier.clickable { onCheckedChange(!checked) }
-    )
-}
-
-@Composable
 private fun SettingsClickableItem(
     title: String,
     description: String,
@@ -175,7 +185,12 @@ private fun SettingsClickableItem(
     onClick: () -> Unit
 ) {
     ListItem(
-        headlineContent = { Text(title) },
+        headlineContent = { 
+            Text(
+                title,
+                fontWeight = FontWeight.Medium
+            ) 
+        },
         supportingContent = {
             Text(
                 text = description,
@@ -184,11 +199,30 @@ private fun SettingsClickableItem(
             )
         },
         leadingContent = {
-            Icon(icon, contentDescription = null)
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         },
         trailingContent = {
-            Icon(Icons.Default.ChevronRight, contentDescription = null)
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
         },
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp)
     )
 }

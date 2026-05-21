@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
@@ -39,6 +42,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppListManagerContent() {
     val navController = rememberNavController()
@@ -51,8 +55,14 @@ fun AppListManagerContent() {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                NavigationBar(
+                    tonalElevation = NavigationBarDefaults.Elevation
+                ) {
                     Screen.bottomNavItems.forEach { screen ->
                         val selected = currentRoute == screen.route
                         NavigationBarItem(
@@ -60,13 +70,10 @@ fun AppListManagerContent() {
                             onClick = {
                                 if (currentRoute != screen.route) {
                                     navController.navigate(screen.route) {
-                                        // Pop up to the start destination of the graph
                                         popUpTo(Screen.Apps.route) {
                                             saveState = true
                                         }
-                                        // Avoid multiple copies of the same destination
                                         launchSingleTop = true
-                                        // Restore state when reselecting a previously selected item
                                         restoreState = true
                                     }
                                 }
@@ -77,7 +84,8 @@ fun AppListManagerContent() {
                                     contentDescription = screen.title
                                 )
                             },
-                            label = { Text(screen.title) }
+                            label = { Text(screen.title) },
+                            alwaysShowLabel = true
                         )
                     }
                 }

@@ -1,9 +1,11 @@
 package com.example.myapplication.ui.screens.apps
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -37,6 +39,7 @@ fun AppsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listsUiState by listsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var showFilterSheet by remember { mutableStateOf(false) }
     var showAddToListSheet by remember { mutableStateOf(false) }
@@ -44,9 +47,18 @@ fun AppsScreen(
     var showCreateListSheet by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val listState = rememberLazyListState()
+
+    // Show snackbar when apps are added to a list
+    LaunchedEffect(uiState.isSelectionMode) {
+        if (!uiState.isSelectionMode && uiState.selectedApps.isEmpty()) {
+            // Selection was cleared (possibly after adding to list)
+        }
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (uiState.isSelectionMode) {
                 SelectionTopBar(
@@ -62,7 +74,9 @@ fun AppsScreen(
                     onSearchQueryChange = { viewModel.onAction(AppsAction.SetSearchQuery(it)) },
                     onFilterClick = { showFilterSheet = true },
                     onSettingsClick = onNavigateToSettings,
-                    scrollBehavior = scrollBehavior
+                    scrollBehavior = scrollBehavior,
+                    appCount = uiState.filteredApps.size,
+                    totalCount = uiState.apps.size
                 )
             }
         }
@@ -80,7 +94,17 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator()
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                strokeWidth = 3.dp
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Loading apps...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -89,18 +113,32 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = "Error loading apps",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = uiState.error ?: "Unknown error",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(onClick = { viewModel.onAction(AppsAction.Refresh) }) {
+                            Spacer(modifier = Modifier.height(24.dp))
+                            FilledTonalButton(onClick = { viewModel.onAction(AppsAction.Refresh) }) {
+                                Icon(Icons.Default.Refresh, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text("Retry")
                             }
                         }
@@ -121,6 +159,7 @@ fun AppsScreen(
                         isSelectionMode = uiState.isSelectionMode,
                         selectedApps = uiState.selectedApps,
                         appListMembership = uiState.appListMembership,
+                        listState = listState,
                         onIconClick = { app ->
                             if (!uiState.isSelectionMode) {
                                 selectedAppForDetail = app
@@ -166,6 +205,7 @@ fun AppsScreen(
             lists = listsUiState.lists,
             onDismiss = { showAddToListSheet = false },
             onSelectList = { listId ->
+                val count = uiState.selectedApps.size
                 viewModel.onAction(AppsAction.AddSelectedToList(listId))
                 showAddToListSheet = false
             },
@@ -207,7 +247,9 @@ private fun AppsTopBar(
     onSearchQueryChange: (String) -> Unit,
     onFilterClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior
+    scrollBehavior: TopAppBarScrollBehavior,
+    appCount: Int,
+    totalCount: Int
 ) {
     var isSearchActive by remember { mutableStateOf(false) }
 
@@ -232,10 +274,20 @@ private fun AppsTopBar(
                     }
                 )
             } else {
-                Text(
-                    text = "Apps",
-                    fontWeight = FontWeight.Bold
-                )
+                Column {
+                    Text(
+                        text = "Apps",
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (totalCount > 0) {
+                        Text(
+                            text = if (appCount == totalCount) "$totalCount apps"
+                                   else "$appCount of $totalCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         },
         actions = {
@@ -272,7 +324,12 @@ private fun SelectionTopBar(
     onAddToList: () -> Unit
 ) {
     TopAppBar(
-        title = { Text("$selectedCount of $totalCount selected") },
+        title = {
+            Text(
+                "$selectedCount selected",
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         navigationIcon = {
             IconButton(onClick = onClearSelection) {
                 Icon(Icons.Default.Close, contentDescription = "Clear Selection")
@@ -282,12 +339,21 @@ private fun SelectionTopBar(
             TextButton(onClick = onSelectAll) {
                 Text(if (selectedCount == totalCount) "Deselect All" else "Select All")
             }
-            IconButton(onClick = onAddToList) {
-                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to List")
+            FilledIconButton(
+                onClick = onAddToList,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.PlaylistAdd,
+                    contentDescription = "Add to List",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
         )
     )
 }
@@ -298,14 +364,16 @@ private fun AppsList(
     isSelectionMode: Boolean,
     selectedApps: Set<String>,
     appListMembership: Map<String, List<Long>>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     onIconClick: (AppInfo) -> Unit,
     onInfoClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         items(
             items = apps,
@@ -318,7 +386,8 @@ private fun AppsList(
                 listMembershipCount = appListMembership[app.packageName]?.size ?: 0,
                 onIconClick = { onIconClick(app) },
                 onInfoClick = { onInfoClick(app) },
-                onLongClick = { onAppLongClick(app) }
+                onLongClick = { onAppLongClick(app) },
+                modifier = Modifier.animateItem()
             )
         }
     }
@@ -371,7 +440,10 @@ private fun AddToListBottomSheet(
                             containerColor = MaterialTheme.colorScheme.surface
                         )
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                 }
             }
 
@@ -379,7 +451,8 @@ private fun AddToListBottomSheet(
 
             OutlinedButton(
                 onClick = onCreateNewList,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))

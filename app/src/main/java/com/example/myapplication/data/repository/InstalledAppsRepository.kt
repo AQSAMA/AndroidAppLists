@@ -11,13 +11,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Repository for fetching and caching installed applications
+ * Repository for fetching and caching installed applications.
+ * Improved with mutex for thread safety and a package-name lookup cache.
  */
 @Singleton
 class InstalledAppsRepository @Inject constructor(
@@ -31,16 +34,26 @@ class InstalledAppsRepository @Inject constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: Flow<Boolean> = _isLoading.asStateFlow()
     
+    // Thread-safe refresh with mutex to prevent multiple simultaneous loads
+    private val refreshMutex = Mutex()
+    
+    // Fast lookup cache by package name
+    private var appCacheByPackage: Map<String, AppInfo> = emptyMap()
+    
     /**
      * Refresh the list of installed applications
      */
     suspend fun refreshInstalledApps() = withContext(Dispatchers.IO) {
-        _isLoading.value = true
-        try {
-            val apps = getInstalledAppsInternal()
-            _installedApps.value = apps
-        } finally {
-            _isLoading.value = false
+        refreshMutex.withLock {
+            _isLoading.value = true
+            try {
+                val apps = getInstalledAppsInternal()
+                _installedApps.value = apps
+                // Build lookup cache
+                appCacheByPackage = apps.associateBy { it.packageName }
+            } finally {
+                _isLoading.value = false
+            }
         }
     }
     
@@ -55,9 +68,13 @@ class InstalledAppsRepository @Inject constructor(
     }
     
     /**
-     * Get app info for a specific package
+     * Get app info for a specific package - uses cache first, falls back to PM query
      */
     suspend fun getAppInfo(packageName: String): AppInfo? = withContext(Dispatchers.IO) {
+        // Check cache first for O(1) lookup
+        appCacheByPackage[packageName]?.let { return@withContext it }
+        
+        // Fallback to querying PM directly
         try {
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(
@@ -75,9 +92,11 @@ class InstalledAppsRepository @Inject constructor(
     }
     
     /**
-     * Check if an app is installed
+     * Check if an app is installed - uses cache first
      */
     suspend fun isAppInstalled(packageName: String): Boolean = withContext(Dispatchers.IO) {
+        if (appCacheByPackage.containsKey(packageName)) return@withContext true
+        
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(
@@ -95,12 +114,13 @@ class InstalledAppsRepository @Inject constructor(
     }
     
     /**
-     * Get apps by package names (resolves missing apps)
+     * Get apps by package names - uses cache for fast batch lookups
      */
     suspend fun getAppsByPackageNames(packageNames: List<String>): Map<String, AppInfo?> = 
         withContext(Dispatchers.IO) {
             packageNames.associateWith { packageName ->
-                getAppInfo(packageName)
+                // Check cache first
+                appCacheByPackage[packageName] ?: getAppInfo(packageName)
             }
         }
     
@@ -172,8 +192,8 @@ class InstalledAppsRepository @Inject constructor(
             versionCode = versionCode,
             apkSize = apkSize,
             splitApksSize = getSplitApksSize(applicationInfo),
-            cacheSize = 0, // Would require StorageStatsManager with permissions
-            dataSize = 0,  // Would require StorageStatsManager with permissions
+            cacheSize = 0,
+            dataSize = 0,
             lastUpdateTime = packageInfo.lastUpdateTime,
             minSdk = minSdk,
             targetSdk = applicationInfo?.targetSdkVersion ?: 1,
@@ -196,17 +216,17 @@ class InstalledAppsRepository @Inject constructor(
         }
     }
     
-    private fun getSplitApksSize(applicationInfo: android.content.pm.ApplicationInfo?): Long {
+    private fun getSplitApksSize(applicationInfo: ApplicationInfo?): Long {
         return applicationInfo?.splitSourceDirs?.sumOf { path ->
             try {
-                java.io.File(path).length()
+                File(path).length()
             } catch (e: Exception) {
                 0L
             }
         } ?: 0L
     }
     
-    private fun getNativeLibraryArch(applicationInfo: android.content.pm.ApplicationInfo?): String? {
+    private fun getNativeLibraryArch(applicationInfo: ApplicationInfo?): String? {
         return applicationInfo?.nativeLibraryDir?.let { dir ->
             when {
                 dir.contains("arm64") -> "arm64-v8a"

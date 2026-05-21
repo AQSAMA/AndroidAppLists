@@ -12,6 +12,7 @@ import com.example.myapplication.data.repository.InstalledAppsRepository
 import com.example.myapplication.data.repository.ListRepository
 import com.example.myapplication.ui.navigation.SearchContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -22,7 +23,8 @@ data class SearchUiState(
     val isLoading: Boolean = false,
     val searchInListId: Long? = null,
     val listName: String? = null,
-    val searchContext: SearchContext = SearchContext.APPS
+    val searchContext: SearchContext = SearchContext.APPS,
+    val totalResultCount: Int = 0
 )
 
 sealed class SearchResult {
@@ -42,6 +44,7 @@ sealed class SearchResult {
     ) : SearchResult()
 }
 
+@OptIn(FlowPreview::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -62,6 +65,9 @@ class SearchViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(SearchUiState(searchInListId = listId, searchContext = searchContext))
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
     
+    // Debounced search query for performance
+    private val _queryFlow = MutableStateFlow(initialQuery)
+    
     private var allApps: List<AppInfo> = emptyList()
     private var allLists: List<ListEntity> = emptyList()
     private var allCollections: List<CollectionWithLists> = emptyList()
@@ -69,14 +75,27 @@ class SearchViewModel @Inject constructor(
     
     init {
         loadData()
+        observeSearchQuery()
         if (initialQuery.isNotBlank()) {
-            setQuery(initialQuery)
+            _queryFlow.value = initialQuery
+            _uiState.update { it.copy(query = initialQuery) }
+        }
+    }
+    
+    private fun observeSearchQuery() {
+        viewModelScope.launch {
+            _queryFlow
+                .debounce(200) // 200ms debounce for responsive yet efficient search
+                .distinctUntilChanged()
+                .collect { query ->
+                    _uiState.update { it.copy(query = query) }
+                    performSearch()
+                }
         }
     }
     
     private fun loadData() {
         viewModelScope.launch {
-            // Load installed apps
             installedAppsRepository.installedApps.collect { apps ->
                 allApps = apps
                 performSearch()
@@ -84,7 +103,6 @@ class SearchViewModel @Inject constructor(
         }
         
         viewModelScope.launch {
-            // Load lists
             listRepository.getAllListsFlow().collect { lists ->
                 allLists = lists
                 performSearch()
@@ -92,7 +110,6 @@ class SearchViewModel @Inject constructor(
         }
         
         viewModelScope.launch {
-            // Load collections with lists
             collectionRepository.getAllCollectionsWithListsFlow().collect { collections ->
                 allCollections = collections
                 performSearch()
@@ -100,7 +117,6 @@ class SearchViewModel @Inject constructor(
         }
         
         viewModelScope.launch {
-            // Load app-list membership
             listRepository.getAllListsWithAppsFlow().collect { listsWithApps ->
                 val membership = mutableMapOf<String, MutableList<Long>>()
                 listsWithApps.forEach { listWithApps ->
@@ -125,15 +141,16 @@ class SearchViewModel @Inject constructor(
     }
     
     fun setQuery(query: String) {
+        _queryFlow.value = query
+        // Update UI immediately for responsive typing
         _uiState.update { it.copy(query = query) }
-        performSearch()
     }
     
     private fun performSearch() {
         val query = _uiState.value.query.lowercase().trim()
         
         if (query.isBlank()) {
-            _uiState.update { it.copy(results = emptyList()) }
+            _uiState.update { it.copy(results = emptyList(), totalResultCount = 0) }
             return
         }
         
@@ -155,19 +172,22 @@ class SearchViewModel @Inject constructor(
                 })
             }
             
-            // APPS context - only search installed apps (for Apps screen)
+            // APPS context - only search installed apps
             searchContext == SearchContext.APPS -> {
-                val matchingApps = allApps.filter { app ->
-                    app.title.lowercase().contains(query) ||
-                    app.packageName.lowercase().contains(query)
-                }.take(50)
+                val matchingApps = allApps.asSequence()
+                    .filter { app ->
+                        app.title.lowercase().contains(query) ||
+                        app.packageName.lowercase().contains(query)
+                    }
+                    .take(50)
+                    .toList()
                 
                 results.addAll(matchingApps.map { app ->
                     SearchResult.AppResult(app, appListMembership[app.packageName] ?: emptyList())
                 })
             }
             
-            // LISTS context - search lists and apps within those lists (for Lists screen)
+            // LISTS context - search lists and apps within those lists
             searchContext == SearchContext.LISTS -> {
                 // Search lists by name
                 val matchingLists = allLists.filter { list ->
@@ -178,20 +198,23 @@ class SearchViewModel @Inject constructor(
                     SearchResult.ListResult(list, appCount)
                 })
                 
-                // Search apps that are IN lists (not all installed apps)
+                // Search apps that are IN lists
                 val appsInLists = appListMembership.keys
-                val matchingApps = allApps.filter { app ->
-                    app.packageName in appsInLists &&
-                    (app.title.lowercase().contains(query) ||
-                     app.packageName.lowercase().contains(query))
-                }.take(50)
+                val matchingApps = allApps.asSequence()
+                    .filter { app ->
+                        app.packageName in appsInLists &&
+                        (app.title.lowercase().contains(query) ||
+                         app.packageName.lowercase().contains(query))
+                    }
+                    .take(50)
+                    .toList()
                 
                 results.addAll(matchingApps.map { app ->
                     SearchResult.AppResult(app, appListMembership[app.packageName] ?: emptyList())
                 })
             }
             
-            // COLLECTIONS context - search collections, lists, and apps within those lists
+            // COLLECTIONS context - search collections, lists, and apps
             searchContext == SearchContext.COLLECTIONS -> {
                 // Search collections by name
                 val matchingCollections = allCollections.filter { collectionWithLists ->
@@ -215,11 +238,14 @@ class SearchViewModel @Inject constructor(
                 
                 // Search apps that are IN lists
                 val appsInLists = appListMembership.keys
-                val matchingApps = allApps.filter { app ->
-                    app.packageName in appsInLists &&
-                    (app.title.lowercase().contains(query) ||
-                     app.packageName.lowercase().contains(query))
-                }.take(50)
+                val matchingApps = allApps.asSequence()
+                    .filter { app ->
+                        app.packageName in appsInLists &&
+                        (app.title.lowercase().contains(query) ||
+                         app.packageName.lowercase().contains(query))
+                    }
+                    .take(50)
+                    .toList()
                 
                 results.addAll(matchingApps.map { app ->
                     SearchResult.AppResult(app, appListMembership[app.packageName] ?: emptyList())
@@ -227,6 +253,12 @@ class SearchViewModel @Inject constructor(
             }
         }
         
-        _uiState.update { it.copy(results = results, isLoading = false) }
+        _uiState.update { 
+            it.copy(
+                results = results, 
+                isLoading = false,
+                totalResultCount = results.size
+            ) 
+        }
     }
 }
