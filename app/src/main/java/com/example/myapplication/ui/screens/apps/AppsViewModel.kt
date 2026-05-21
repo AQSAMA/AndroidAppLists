@@ -6,10 +6,12 @@ import com.example.myapplication.data.model.AppInfo
 import com.example.myapplication.data.repository.InstalledAppsRepository
 import com.example.myapplication.data.repository.ListRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@OptIn(FlowPreview::class)
 @HiltViewModel
 class AppsViewModel @Inject constructor(
     private val installedAppsRepository: InstalledAppsRepository,
@@ -19,10 +21,13 @@ class AppsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AppsUiState())
     val uiState: StateFlow<AppsUiState> = _uiState.asStateFlow()
     
+    // Debounced search query for performance
+    private val _searchQuery = MutableStateFlow("")
+    
     init {
         loadApps()
-        observeAssignedApps()
         observeListMembership()
+        observeSearchQuery()
     }
     
     private fun loadApps() {
@@ -57,9 +62,16 @@ class AppsViewModel @Inject constructor(
         }
     }
     
-    private fun observeAssignedApps() {
-        // This now just ensures we have list membership data
-        // Exclusion filtering is done based on selected lists
+    private fun observeSearchQuery() {
+        viewModelScope.launch {
+            _searchQuery
+                .debounce(150) // Debounce search for performance
+                .distinctUntilChanged()
+                .collect { query ->
+                    _uiState.update { it.copy(searchQuery = query) }
+                    applyFiltersAndSort()
+                }
+        }
     }
     
     private fun observeListMembership() {
@@ -73,6 +85,10 @@ class AppsViewModel @Inject constructor(
                     }
                 }
                 _uiState.update { it.copy(appListMembership = membership) }
+                // Re-apply filters in case exclusion is enabled
+                if (_uiState.value.excludeAssigned) {
+                    applyFiltersAndSort()
+                }
             }
         }
     }
@@ -84,7 +100,7 @@ class AppsViewModel @Inject constructor(
             is AppsAction.SetSortOption -> setSortOption(action.sortOption)
             is AppsAction.ToggleReverseSort -> toggleReverseSort()
             is AppsAction.SetExcludeFromLists -> setExcludeFromLists(action.enabled, action.listIds)
-            is AppsAction.SetSearchQuery -> setSearchQuery(action.query)
+            is AppsAction.SetSearchQuery -> _searchQuery.value = action.query
             is AppsAction.ToggleAppSelection -> toggleAppSelection(action.packageName)
             is AppsAction.ClearSelection -> clearSelection()
             is AppsAction.SelectAll -> selectAll()
@@ -121,7 +137,6 @@ class AppsViewModel @Inject constructor(
     private fun setExcludeFromLists(enabled: Boolean, listIds: Set<Long>) {
         viewModelScope.launch {
             val packagesInLists = if (enabled && listIds.isNotEmpty()) {
-                // Get packages from selected lists
                 val membership = _uiState.value.appListMembership
                 membership.filter { (_, lists) ->
                     lists.any { it in listIds }
@@ -139,11 +154,6 @@ class AppsViewModel @Inject constructor(
             }
             applyFiltersAndSort()
         }
-    }
-    
-    private fun setSearchQuery(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-        applyFiltersAndSort()
     }
     
     private fun toggleAppSelection(packageName: String) {
@@ -220,9 +230,9 @@ class AppsViewModel @Inject constructor(
         filtered = when (state.sortOption) {
             AppSortOption.NAME -> filtered.sortedBy { it.title.lowercase() }
             AppSortOption.PACKAGE_NAME -> filtered.sortedBy { it.packageName.lowercase() }
-            AppSortOption.INSTALL_DATE -> filtered.sortedBy { it.installTime }
-            AppSortOption.UPDATE_DATE -> filtered.sortedBy { it.lastUpdateTime }
-            AppSortOption.SIZE -> filtered.sortedBy { it.apkSize }
+            AppSortOption.INSTALL_DATE -> filtered.sortedByDescending { it.installTime }
+            AppSortOption.UPDATE_DATE -> filtered.sortedByDescending { it.lastUpdateTime }
+            AppSortOption.SIZE -> filtered.sortedByDescending { it.apkSize }
         }
         
         // Apply reverse

@@ -1,9 +1,8 @@
 package com.example.myapplication.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -20,6 +19,9 @@ import com.example.myapplication.ui.screens.search.SearchScreen
 import com.example.myapplication.ui.screens.settings.AboutScreen
 import com.example.myapplication.ui.screens.settings.SettingsScreen
 
+private const val TRANSITION_DURATION = 350
+private const val FADE_DURATION = 200
+
 @Composable
 fun AppNavGraph(
     navController: NavHostController,
@@ -30,32 +32,46 @@ fun AppNavGraph(
         startDestination = Screen.Apps.route,
         modifier = modifier,
         enterTransition = {
-            fadeIn(animationSpec = tween(300)) + slideIntoContainer(
+            fadeIn(animationSpec = tween(FADE_DURATION)) +
+            slideIntoContainer(
                 towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(300)
+                animationSpec = tween(TRANSITION_DURATION, easing = FastOutSlowInEasing),
+                initialOffset = { it / 4 }
             )
         },
         exitTransition = {
-            fadeOut(animationSpec = tween(300)) + slideOutOfContainer(
+            fadeOut(animationSpec = tween(FADE_DURATION)) +
+            slideOutOfContainer(
                 towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(300)
+                animationSpec = tween(TRANSITION_DURATION, easing = FastOutSlowInEasing),
+                targetOffset = { it / 4 }
             )
         },
         popEnterTransition = {
-            fadeIn(animationSpec = tween(300)) + slideIntoContainer(
+            fadeIn(animationSpec = tween(FADE_DURATION)) +
+            slideIntoContainer(
                 towards = AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(300)
+                animationSpec = tween(TRANSITION_DURATION, easing = FastOutSlowInEasing),
+                initialOffset = { it / 4 }
             )
         },
         popExitTransition = {
-            fadeOut(animationSpec = tween(300)) + slideOutOfContainer(
+            fadeOut(animationSpec = tween(FADE_DURATION)) +
+            slideOutOfContainer(
                 towards = AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(300)
+                animationSpec = tween(TRANSITION_DURATION, easing = FastOutSlowInEasing),
+                targetOffset = { it / 4 }
             )
         }
     ) {
-        // Bottom Navigation Screens
-        composable(Screen.Apps.route) {
+        // Bottom Navigation Screens - use fade for tab switches
+        composable(
+            route = Screen.Apps.route,
+            enterTransition = { fadeIn(tween(FADE_DURATION)) },
+            exitTransition = { fadeOut(tween(FADE_DURATION)) },
+            popEnterTransition = { fadeIn(tween(FADE_DURATION)) },
+            popExitTransition = { fadeOut(tween(FADE_DURATION)) }
+        ) {
             AppsScreen(
                 onNavigateToSearch = { query ->
                     navController.navigate(Screen.Search.createRoute(query, null, SearchContext.APPS))
@@ -69,7 +85,13 @@ fun AppNavGraph(
             )
         }
         
-        composable(Screen.Lists.route) {
+        composable(
+            route = Screen.Lists.route,
+            enterTransition = { fadeIn(tween(FADE_DURATION)) },
+            exitTransition = { fadeOut(tween(FADE_DURATION)) },
+            popEnterTransition = { fadeIn(tween(FADE_DURATION)) },
+            popExitTransition = { fadeOut(tween(FADE_DURATION)) }
+        ) {
             ListsScreen(
                 onNavigateToListDetail = { listId ->
                     navController.navigate(Screen.ListDetail.createRoute(listId))
@@ -80,7 +102,13 @@ fun AppNavGraph(
             )
         }
         
-        composable(Screen.Collections.route) {
+        composable(
+            route = Screen.Collections.route,
+            enterTransition = { fadeIn(tween(FADE_DURATION)) },
+            exitTransition = { fadeOut(tween(FADE_DURATION)) },
+            popEnterTransition = { fadeIn(tween(FADE_DURATION)) },
+            popExitTransition = { fadeOut(tween(FADE_DURATION)) }
+        ) {
             CollectionsScreen(
                 onNavigateToCollectionDetail = { collectionId ->
                     navController.navigate(Screen.CollectionDetail.createRoute(collectionId))

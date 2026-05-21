@@ -5,7 +5,6 @@ import com.example.myapplication.util.openPlayStore
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -14,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,9 +39,15 @@ fun SearchScreen(
 
     var searchQuery by remember { mutableStateOf(initialQuery) }
     var selectedAppForDetail by remember { mutableStateOf<com.example.myapplication.data.model.AppInfo?>(null) }
+    val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(searchQuery) {
         viewModel.setQuery(searchQuery)
+    }
+
+    // Auto-focus the search field
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
     }
 
     val placeholderText = remember(uiState.listName, searchContext) {
@@ -70,11 +77,11 @@ fun SearchScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(placeholderText)
-                        },
+                        placeholder = { Text(placeholderText) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                         leadingIcon = {
                             Icon(Icons.Default.Search, contentDescription = null)
                         },
@@ -103,7 +110,7 @@ fun SearchScreen(
                         .padding(paddingValues),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(strokeWidth = 3.dp)
                 }
             }
 
@@ -128,48 +135,48 @@ fun SearchScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // Result count header
+                    item {
+                        Text(
+                            text = "${uiState.totalResultCount} ${if (uiState.totalResultCount == 1) "result" else "results"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+
                     // Group results by type
                     val collectionResults = uiState.results.filterIsInstance<SearchResult.CollectionResult>()
-                    val appResults = uiState.results.filterIsInstance<SearchResult.AppResult>()
                     val listResults = uiState.results.filterIsInstance<SearchResult.ListResult>()
+                    val appResults = uiState.results.filterIsInstance<SearchResult.AppResult>()
 
                     if (collectionResults.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Collections",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            SectionHeader(text = "Collections")
                         }
 
-                        items(collectionResults) { result ->
+                        items(collectionResults, key = { "col_${it.collection.id}" }) { result ->
                             SearchCollectionItem(
                                 collection = result.collection,
                                 listCount = result.listCount,
-                                onClick = { /* TODO: Navigate to collection detail */ }
+                                onClick = { /* Navigate to collection detail */ }
                             )
                         }
 
                         if (listResults.isNotEmpty() || appResults.isNotEmpty()) {
-                            item { Spacer(modifier = Modifier.height(8.dp)) }
+                            item { Spacer(modifier = Modifier.height(4.dp)) }
                         }
                     }
 
                     if (listResults.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Lists",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            SectionHeader(text = "Lists")
                         }
 
-                        items(listResults) { result ->
+                        items(listResults, key = { "list_${it.list.id}" }) { result ->
                             SearchListItem(
                                 list = result.list,
                                 appCount = result.appCount,
@@ -178,26 +185,20 @@ fun SearchScreen(
                         }
 
                         if (appResults.isNotEmpty()) {
-                            item { Spacer(modifier = Modifier.height(8.dp)) }
+                            item { Spacer(modifier = Modifier.height(4.dp)) }
                         }
                     }
 
                     if (appResults.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "Apps",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            SectionHeader(text = "Apps")
                         }
 
-                        items(appResults) { result ->
+                        items(appResults, key = { "app_${it.appInfo.packageName}" }) { result ->
                             AppListItem(
                                 appInfo = result.appInfo,
                                 listMembershipCount = result.listIds.size,
                                 onIconClick = {
-                                    // Open app detail bottom sheet
                                     selectedAppForDetail = result.appInfo
                                 },
                                 onInfoClick = {
@@ -225,6 +226,17 @@ fun SearchScreen(
 }
 
 @Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(vertical = 4.dp)
+    )
+}
+
+@Composable
 private fun SearchCollectionItem(
     collection: com.example.myapplication.data.local.entity.CollectionEntity,
     listCount: Int,
@@ -234,7 +246,10 @@ private fun SearchCollectionItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp)
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Row(
             modifier = Modifier
@@ -242,12 +257,20 @@ private fun SearchCollectionItem(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(16.dp))
 
@@ -261,7 +284,7 @@ private fun SearchCollectionItem(
                 )
                 Text(
                     text = "$listCount ${if (listCount == 1) "list" else "lists"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -269,7 +292,7 @@ private fun SearchCollectionItem(
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             )
         }
     }
@@ -285,7 +308,10 @@ private fun SearchListItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp)
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Row(
             modifier = Modifier
@@ -293,12 +319,20 @@ private fun SearchListItem(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.List,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.List,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(16.dp))
 
@@ -311,7 +345,7 @@ private fun SearchListItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$appCount apps",
+                    text = "$appCount ${if (appCount == 1) "app" else "apps"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -320,7 +354,7 @@ private fun SearchListItem(
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             )
         }
     }

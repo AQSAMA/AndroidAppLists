@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.components
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -10,9 +11,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -23,6 +28,27 @@ fun EmptyStateView(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    // Gentle floating animation for the icon
+    val infiniteTransition = rememberInfiniteTransition(label = "emptyState")
+    val offsetY by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = -8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = EaseInOutCubic),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "float"
+    )
+    val iconAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 0.7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = EaseInOutCubic),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "alpha"
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -33,16 +59,20 @@ fun EmptyStateView(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(96.dp),
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            modifier = Modifier
+                .size(80.dp)
+                .graphicsLayer { translationY = offsetY }
+                .alpha(iconAlpha),
+            tint = MaterialTheme.colorScheme.primary
         )
         
         Spacer(modifier = Modifier.height(24.dp))
         
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
         )
         
@@ -52,7 +82,8 @@ fun EmptyStateView(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 280.dp)
         )
     }
 }
@@ -101,7 +132,7 @@ fun NoSearchResultsState(
     EmptyStateView(
         icon = Icons.Default.SearchOff,
         title = "No Results Found",
-        subtitle = "No apps match \"$query\". Try a different search term.",
+        subtitle = "No matches for \"$query\". Try a different search term.",
         modifier = modifier
     )
 }
@@ -118,3 +149,5 @@ fun EmptyFilterResultsState(
         modifier = modifier
     )
 }
+
+private val EaseInOutCubic = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)

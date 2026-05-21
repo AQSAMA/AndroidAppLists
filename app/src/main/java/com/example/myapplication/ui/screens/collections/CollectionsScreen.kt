@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,10 +61,19 @@ fun CollectionsScreen(
         topBar = {
             TopAppBar(
                 title = { 
-                    Text(
-                        text = "Collections",
-                        fontWeight = FontWeight.Bold
-                    ) 
+                    Column {
+                        Text(
+                            text = "Collections",
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (uiState.collections.isNotEmpty()) {
+                            Text(
+                                text = "${uiState.collections.size} ${if (uiState.collections.size == 1) "collection" else "collections"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 },
                 actions = {
                     IconButton(onClick = onNavigateToSearch) {
@@ -77,11 +86,13 @@ fun CollectionsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateCollectionSheet = true }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Create Collection")
-            }
+            ExtendedFloatingActionButton(
+                onClick = { showCreateCollectionSheet = true },
+                icon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                text = { Text("New Collection") },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            )
         }
     ) { paddingValues ->
         if (uiState.collections.isEmpty()) {
@@ -93,7 +104,7 @@ fun CollectionsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(
@@ -104,7 +115,8 @@ fun CollectionsScreen(
                         collection = collection,
                         listCount = viewModel.getCollectionListCount(collection.id),
                         onClick = { onNavigateToCollectionDetail(collection.id) },
-                        onOptionsClick = { showOptionsForCollection = collection }
+                        onOptionsClick = { showOptionsForCollection = collection },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -212,13 +224,17 @@ private fun CollectionItemCard(
     collection: CollectionEntity,
     listCount: Int,
     onClick: () -> Unit,
-    onOptionsClick: () -> Unit
+    onOptionsClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp)
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Row(
             modifier = Modifier
@@ -226,12 +242,21 @@ private fun CollectionItemCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(40.dp)
-            )
+            // Colorful icon container
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
             
             Spacer(modifier = Modifier.width(16.dp))
             
@@ -239,27 +264,32 @@ private fun CollectionItemCard(
                 Text(
                     text = collection.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (collection.description.isNotBlank()) {
                     Text(
                         text = collection.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$listCount lists",
+                    text = "$listCount ${if (listCount == 1) "list" else "lists"}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
             
             IconButton(onClick = onOptionsClick) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options"
+                    contentDescription = "Options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -300,7 +330,8 @@ private fun CreateCollectionBottomSheet(
                 label = { Text("Collection Name") },
                 placeholder = { Text("Enter collection name") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small
             )
             
             Spacer(modifier = Modifier.height(16.dp))
@@ -311,7 +342,8 @@ private fun CreateCollectionBottomSheet(
                 label = { Text("Description (Optional)") },
                 placeholder = { Text("Enter description") },
                 maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small
             )
             
             Spacer(modifier = Modifier.height(24.dp))
@@ -331,7 +363,8 @@ private fun CreateCollectionBottomSheet(
                             onCreateCollection(collectionName.trim(), description.trim())
                         }
                     },
-                    enabled = collectionName.isNotBlank()
+                    enabled = collectionName.isNotBlank(),
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Text("Create")
                 }
@@ -456,10 +489,10 @@ private fun DeleteCollectionBottomSheet(
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            // Delete collection only (keep lists)
             OutlinedButton(
                 onClick = onDeleteCollectionOnly,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium
             ) {
                 Text("Delete Collection Only (Keep Lists)")
             }
@@ -467,13 +500,13 @@ private fun DeleteCollectionBottomSheet(
             if (listCount > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                // Delete collection and all lists
                 Button(
                     onClick = onDeleteWithLists,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error
-                    )
+                    ),
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Text("Delete Collection and All Lists")
                 }
@@ -502,7 +535,7 @@ private fun LoadingDialog() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
                 Text("Please wait")
             }
         }
@@ -568,15 +601,8 @@ private fun ImportCollectionPreviewDialog(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text("Contains:")
-                Text("• ${export.lists.size} lists")
-                Text("• $totalApps apps total")
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Lists: ${export.lists.joinToString(", ") { it.listName }}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3
-                )
+                Text("  ${export.lists.size} lists")
+                Text("  $totalApps apps total")
             }
         }
     )
